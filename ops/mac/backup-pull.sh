@@ -26,10 +26,14 @@ RETAIN_MIN="${RETAIN_MIN:-7}"
 load_ssh_env
 mkdir -p "$ANOTAR_LOCAL" "$HARUKAN_LOCAL"
 
+# 서버 백업은 root·opc 전용(0700/0600)이라 SSH 사용자가 sudo 로 읽는다. 서버 쪽은 읽기만 한다.
+# REMOTE_ROOT 로컬 시험에서는 sudo 를 쓰지 않는다. 받은 파일은 이 Mac 사용자 소유가 된다.
+if [ -n "${REMOTE_ROOT:-}" ]; then SUDO=""; else SUDO="sudo -n"; fi
+
 # --- anotar: 최신 백업 폴더 이름과 수정 epoch 를 얻는다 ---
 # 각 줄 "<epoch> <name>" 를 받아 정렬. find -maxdepth 1 로 automatic-*/before-* 만.
 anotar_list_dir=$(remote_path "$ANOTAR_REMOTE_DIR")
-latest_anotar=$(remote_sh "cd '$anotar_list_dir' 2>/dev/null && for d in automatic-* before-*; do [ -d \"\$d\" ] || continue; printf '%s %s\n' \"\$(stat -c %Y \"\$d\" 2>/dev/null || stat -f %m \"\$d\")\" \"\$d\"; done | sort -nr | head -1" || true)
+latest_anotar=$(remote_sh "$SUDO sh" <<< "cd '$anotar_list_dir' 2>/dev/null && for d in automatic-* before-*; do [ -d \"\$d\" ] || continue; printf '%s %s\n' \"\$(stat -c %Y \"\$d\" 2>/dev/null || stat -f %m \"\$d\")\" \"\$d\"; done | sort -nr | head -1" || true)
 [ -n "$latest_anotar" ] || fail "서버에서 anotar 백업 폴더를 찾지 못했어요($ANOTAR_REMOTE_DIR)."
 
 anotar_epoch=${latest_anotar%% *}
@@ -47,7 +51,7 @@ fi
 # 받을 위치: ~/Backups/anotar/<YYYY-MM-DD>/<백업폴더>
 day=$(date +%Y-%m-%d)
 dest_day="$ANOTAR_LOCAL/$day"
-remote_pull "$ANOTAR_REMOTE_DIR/$anotar_name" "$dest_day" || fail "anotar 백업 rsync 실패."
+remote_pull "$ANOTAR_REMOTE_DIR/$anotar_name" "$dest_day" ${SUDO:+--rsync-path="$SUDO rsync"} || fail "anotar 백업 rsync 실패."
 
 pulled="$dest_day/$anotar_name"
 if [ -z "${DRY_RUN:-}" ]; then
@@ -58,10 +62,10 @@ fi
 
 # --- harukan: 최신 planner-*.sqlite ---
 harukan_list_dir=$(remote_path "$HARUKAN_REMOTE_DIR")
-latest_harukan=$(remote_sh "cd '$harukan_list_dir' 2>/dev/null && ls -1t planner-*.sqlite 2>/dev/null | head -1" || true)
+latest_harukan=$(remote_sh "$SUDO sh" <<< "cd '$harukan_list_dir' 2>/dev/null && ls -1t planner-*.sqlite 2>/dev/null | head -1" || true)
 if [ -n "$latest_harukan" ]; then
   log "서버 최신 harukan 백업: $latest_harukan"
-  remote_pull "$HARUKAN_REMOTE_DIR/$latest_harukan" "$HARUKAN_LOCAL" || fail "harukan 백업 rsync 실패."
+  remote_pull "$HARUKAN_REMOTE_DIR/$latest_harukan" "$HARUKAN_LOCAL" ${SUDO:+--rsync-path="$SUDO rsync"} || fail "harukan 백업 rsync 실패."
   hk_file="$HARUKAN_LOCAL/$latest_harukan"
   if [ -z "${DRY_RUN:-}" ] && [ -f "$hk_file" ]; then
     log "harukan 백업 무결성 검사"
@@ -101,6 +105,7 @@ prune() {
   done <<< "$items"
 }
 
-prune "$ANOTAR_LOCAL" "*"
+# anotar 는 이 스크립트가 만든 날짜 폴더만 정리한다(같은 곳에 손으로 둔 백업 파일은 지우지 않는다).
+prune "$ANOTAR_LOCAL" "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]"
 prune "$HARUKAN_LOCAL" "planner-*.sqlite"
 log "백업 내려받기 완료"
