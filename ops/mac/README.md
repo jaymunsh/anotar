@@ -33,6 +33,8 @@ SERVICE_TELEGRAM_CHAT_ID=...
 | `notify.sh` | Telegram sendMessage, 실패 시 osascript 알림 | (다른 스크립트가 호출) |
 | `common.sh` | 공통 함수(ssh/scp/rsync 래퍼, env 로드). 단독 실행 안 함 | — |
 
+서버 백업은 root·opc 전용(0700/0600)이라 `backup-pull.sh` 는 SSH 사용자의 비밀번호 없는 sudo(`sudo -n`)로 목록을 보고 rsync 한다. 서버 쪽은 읽기만 하고, 받은 파일은 이 Mac 사용자 소유가 된다. 보관 정리는 `~/Backups/anotar/` 의 날짜 폴더와 `~/Backups/harukan/planner-*.sqlite` 만 지운다.
+
 ## 설치 / 제거
 
 ```sh
